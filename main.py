@@ -28,11 +28,13 @@ import sys
 INF = 1 << 62  # larger than any possible path weight (<= ~1e16)
 
 
-def solve(data):
-    """data: bytes of one case. Returns the answer text (one integer per line)."""
-    nums = list(map(int, data.split()))
-    n, m, q = nums[0], nums[1], nums[2]
+def build_adjacency(nums, n, m):
+    """Read the m edges starting at nums[3] into an adjacency list.
 
+    Returns (adj, next_index): adj[u] is the list of (v, w) pairs for the
+    directed edges out of u, and next_index is where the queries begin.
+    Parallel edges and self-loops are kept as-is; Dijkstra handles them.
+    """
     adj = [[] for _ in range(n)]
     i = 3
     for _ in range(m):
@@ -41,6 +43,46 @@ def solve(data):
         w = nums[i + 2]
         i += 3
         adj[u].append((v, w))
+    return adj, i
+
+
+def dijkstra_from_source(adj, dist, seen, stamp, s, targets):
+    """Run Dijkstra from source s, settling distances into dist/seen.
+
+    `targets` is the set of nodes this source is asked about; the search
+    stops as soon as every target is settled, so no work is spent past the
+    last answer this source needs. `seen`/`stamp` mark which entries of
+    `dist` belong to this run, so no O(N) reset is needed per source.
+    Zero-weight edges and self-loops are handled by plain Dijkstra.
+    """
+    dist[s] = 0
+    seen[s] = stamp
+    heap = [(0, s)]
+    remaining = len(targets)
+    while heap and remaining:
+        d, u = heapq.heappop(heap)
+        if seen[u] != stamp or dist[u] != d:
+            continue
+        if u in targets:
+            targets.discard(u)
+            remaining -= 1
+            if remaining == 0:
+                break
+        du = d
+        for v, w in adj[u]:
+            nd = du + w
+            if seen[v] != stamp or nd < dist[v]:
+                seen[v] = stamp
+                dist[v] = nd
+                heapq.heappush(heap, (nd, v))
+
+
+def solve(data):
+    """data: bytes of one case. Returns the answer text (one integer per line)."""
+    nums = list(map(int, data.split()))
+    n, m, q = nums[0], nums[1], nums[2]
+
+    adj, i = build_adjacency(nums, n, m)
 
     # Group queries by source; answer s == t at once (0, never a cycle).
     by_source = {}
@@ -62,33 +104,12 @@ def solve(data):
         dist = [0] * n          # valid only where seen[node] == stamp
         seen = [0] * n
         stamp = 0
-        heappush = heapq.heappush
-        heappop = heapq.heappop
         for s, qlist in by_source.items():
             targets = set()
             for _, t in qlist:
                 targets.add(t)
             stamp += 1
-            dist[s] = 0
-            seen[s] = stamp
-            heap = [(0, s)]
-            remaining = len(targets)
-            while heap and remaining:
-                d, u = heappop(heap)
-                if seen[u] != stamp or dist[u] != d:
-                    continue
-                if u in targets:
-                    targets.discard(u)
-                    remaining -= 1
-                    if remaining == 0:
-                        break
-                du = d
-                for v, w in adj[u]:
-                    nd = du + w
-                    if seen[v] != stamp or nd < dist[v]:
-                        seen[v] = stamp
-                        dist[v] = nd
-                        heappush(heap, (nd, v))
+            dijkstra_from_source(adj, dist, seen, stamp, s, targets)
             for qi, t in qlist:
                 if seen[t] == stamp:
                     answers[qi] = dist[t]
